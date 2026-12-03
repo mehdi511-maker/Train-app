@@ -264,6 +264,41 @@ export default async ({ req, log, error }) => {
           expires_at: expiresAt
         });
       }
+            // FIND LICENSE BY CODE
+      if (action === "admin_find_code") {
+        const code = String(body.code || "").trim();
+
+        if (!/^\d{7,10}$/.test(code)) {
+          return jsonResponse(400, {
+            success: false,
+            message: "کد نامعتبر است"
+          });
+        }
+
+        const codeHash = hashValue(code, pepper);
+
+        const result = await tables.listRows({
+          databaseId: DATABASE_ID,
+          tableId: LICENSES_TABLE_ID,
+          queries: [
+            Query.equal("code_hash", codeHash),
+            Query.limit(1)
+          ]
+        });
+
+        if (!result.rows || result.rows.length === 0) {
+          return jsonResponse(404, {
+            success: false,
+            message: "کد پیدا نشد"
+          });
+        }
+
+        return jsonResponse(200, {
+          success: true,
+          license_id: result.rows[0].$id,
+          status: result.rows[0].status
+        });
+      }
 
       // -------------------------------------
       // LIST LICENSES
