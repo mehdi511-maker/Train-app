@@ -18,6 +18,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+
     env:
       KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
       KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -384,15 +385,6 @@ jobs:
         run: |
           set -euo pipefail
 
-          FILE="$HOME/.pub-cache/hosted/pub.dev/cafebazaar_flutter-2.0.0/android/build.gradle"
-          MANIFEST="$HOME/.pub-cache/hosted/pub.dev/cafebazaar_flutter-2.0.0/android/src/main/AndroidManifest.xml"
-          SRC="$HOME/.pub-cache/hosted/pub.dev/cafebazaar_flutter-2.0.0/android/src/main"
-
-          test -f "$FILE" || {
-            echo "CafeBazaar Gradle file not found."
-            exit 1
-          }
-
           python3 - <<'PY'
           from pathlib import Path
           import re
@@ -401,12 +393,15 @@ jobs:
           gradle = base / "build.gradle"
           manifest = base / "src/main/AndroidManifest.xml"
 
+          if not gradle.exists():
+              raise SystemExit("CafeBazaar Gradle file not found.")
+
           text = gradle.read_text()
 
-          # Replace deprecated JCenter repository.
+          # 1. Replace deprecated JCenter repository.
           text = text.replace("jcenter()", "mavenCentral()")
 
-          # Detect namespace from AndroidManifest.
+          # 2. Detect namespace from AndroidManifest.
           package = None
 
           if manifest.exists():
@@ -418,7 +413,7 @@ jobs:
               if match:
                   package = match.group(1)
 
-          # If manifest has no package, detect it from Kotlin/Java source.
+          # 3. If manifest has no package, detect it from source.
           if not package:
               source_dir = base / "src/main"
 
@@ -440,14 +435,12 @@ jobs:
                   "Could not detect CafeBazaar namespace. Build stopped safely."
               )
 
-          # Add namespace only if it does not already exist.
+          # 4. Add namespace if missing.
           if not re.search(r'\bnamespace\s+', text):
               match = re.search(r'(?m)^(\s*)android\s*\{', text)
 
               if not match:
-                  raise SystemExit(
-                      "Android block not found in CafeBazaar Gradle file."
-                  )
+                  raise SystemExit("Android block not found in CafeBazaar Gradle file.")
 
               indent = match.group(1) + "    "
 
@@ -466,14 +459,52 @@ jobs:
 
           gradle.write_text(text)
 
+          # 5. Force Java source and target compatibility to 17.
+          # A second android block configures the same Android extension.
+          java_config = '''
+          android {
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          '''
+
+          if "CAFEBAZAAR_JVM17_JAVA" not in text:
+              text += "\n// CAFEBAZAAR_JVM17_JAVA\n" + java_config
+
+          # 6. Force Kotlin JVM target to 17.
+          kotlin_config = '''
+          tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+          '''
+
+          if "CAFEBAZAAR_JVM17_KOTLIN" not in text:
+              text += "\n// CAFEBAZAAR_JVM17_KOTLIN\n" + kotlin_config
+
+          gradle.write_text(text)
+
+          # 7. Verify patch.
+          check = gradle.read_text()
+
+          if "jcenter()" in check:
+              raise SystemExit("jcenter() still exists.")
+
+          if "JavaVersion.VERSION_17" not in check:
+              raise SystemExit("Java target 17 was not configured.")
+
+          if 'jvmTarget = "17"' not in check:
+              raise SystemExit("Kotlin target 17 was not configured.")
+
           print("CafeBazaar Gradle compatibility fixed.")
           print(f"Detected namespace: {package}")
-
-          if "jcenter()" in text:
-              raise SystemExit("jcenter() still exists.")
+          print("Java JVM target: 17")
+          print("Kotlin JVM target: 17")
           PY
 
-          grep -n "namespace" "$FILE"
           echo "CafeBazaar Gradle patch completed."
 
       - name: Build APK and AAB
