@@ -385,20 +385,96 @@ jobs:
           set -euo pipefail
 
           FILE="$HOME/.pub-cache/hosted/pub.dev/cafebazaar_flutter-2.0.0/android/build.gradle"
+          MANIFEST="$HOME/.pub-cache/hosted/pub.dev/cafebazaar_flutter-2.0.0/android/src/main/AndroidManifest.xml"
+          SRC="$HOME/.pub-cache/hosted/pub.dev/cafebazaar_flutter-2.0.0/android/src/main"
 
-          if [ ! -f "$FILE" ]; then
-            echo "CafeBazaar Flutter Gradle file not found."
+          test -f "$FILE" || {
+            echo "CafeBazaar Gradle file not found."
             exit 1
-          fi
+          }
 
-          sed -i 's/jcenter()/mavenCentral()/g' "$FILE"
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
 
-          if grep -q 'jcenter()' "$FILE"; then
-            echo "ERROR: jcenter() was not removed."
-            exit 1
-          fi
+          base = Path.home() / ".pub-cache/hosted/pub.dev/cafebazaar_flutter-2.0.0/android"
+          gradle = base / "build.gradle"
+          manifest = base / "src/main/AndroidManifest.xml"
 
-          echo "CafeBazaar Gradle repository fixed."
+          text = gradle.read_text()
+
+          # Replace deprecated JCenter repository.
+          text = text.replace("jcenter()", "mavenCentral()")
+
+          # Detect namespace from AndroidManifest.
+          package = None
+
+          if manifest.exists():
+              xml = manifest.read_text()
+              match = re.search(
+                  r'<manifest\b[^>]*\bpackage\s*=\s*["\']([^"\']+)',
+                  xml
+              )
+              if match:
+                  package = match.group(1)
+
+          # If manifest has no package, detect it from Kotlin/Java source.
+          if not package:
+              source_dir = base / "src/main"
+
+              for ext in ("*.kt", "*.java"):
+                  for source in source_dir.rglob(ext):
+                      match = re.search(
+                          r'(?m)^\s*package\s+([A-Za-z0-9_.]+)',
+                          source.read_text(errors="ignore")
+                      )
+                      if match:
+                          package = match.group(1)
+                          break
+
+                  if package:
+                      break
+
+          if not package:
+              raise SystemExit(
+                  "Could not detect CafeBazaar namespace. Build stopped safely."
+              )
+
+          # Add namespace only if it does not already exist.
+          if not re.search(r'\bnamespace\s+', text):
+              match = re.search(r'(?m)^(\s*)android\s*\{', text)
+
+              if not match:
+                  raise SystemExit(
+                      "Android block not found in CafeBazaar Gradle file."
+                  )
+
+              indent = match.group(1) + "    "
+
+              insertion = (
+                  match.group(0)
+                  + "\n"
+                  + indent
+                  + f'namespace "{package}"'
+              )
+
+              text = (
+                  text[:match.start()]
+                  + insertion
+                  + text[match.end():]
+              )
+
+          gradle.write_text(text)
+
+          print("CafeBazaar Gradle compatibility fixed.")
+          print(f"Detected namespace: {package}")
+
+          if "jcenter()" in text:
+              raise SystemExit("jcenter() still exists.")
+          PY
+
+          grep -n "namespace" "$FILE"
+          echo "CafeBazaar Gradle patch completed."
 
       - name: Build APK and AAB
         working-directory: ${{ steps.src.outputs.dir }}
