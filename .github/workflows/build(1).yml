@@ -1,3 +1,4 @@
+
 name: Build Android APK + Bazaar AAB/BIN
 
 on:
@@ -33,17 +34,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           if [ -f train_app.zip ]; then
             mkdir -p _src
             unzip -q -o train_app.zip -d _src
+
             P=$(find _src -name pubspec.yaml -not -path '*/.*' -print -quit)
+
             [ -n "$P" ] || {
               echo "pubspec.yaml not found in train_app.zip"
               exit 1
             }
+
             echo "dir=$(dirname "$P")" >> "$GITHUB_OUTPUT"
+
           elif [ -f pubspec.yaml ]; then
             echo "dir=." >> "$GITHUB_OUTPUT"
+
           else
             echo "ERROR: train_app.zip or root pubspec.yaml is missing."
             exit 1
@@ -65,6 +72,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           [ -n "$KS_B64" ] && [ -n "$KS_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ] || {
             echo "Set existing GitHub secrets: KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD"
             exit 1
@@ -100,10 +108,12 @@ jobs:
           import re
 
           android = Path("android")
+
           settings_candidates = [
               android / "settings.gradle.kts",
               android / "settings.gradle",
           ]
+
           root_candidates = [
               android / "build.gradle.kts",
               android / "build.gradle",
@@ -128,22 +138,29 @@ jobs:
               settings_repo = 'maven { url "https://jitpack.io" }'
 
           drm = re.search(r'\bdependencyResolutionManagement\s*\{', settings_text)
+
           if drm:
               repos = re.search(r'\brepositories\s*\{', settings_text[drm.end():])
+
               if not repos:
                   raise SystemExit(
                       "dependencyResolutionManagement exists, but its repositories block was not found."
                   )
+
               insert_at = drm.end() + repos.end()
+
               settings_text = (
                   settings_text[:insert_at]
                   + "\n        " + settings_repo
                   + settings_text[insert_at:]
               )
+
               settings.write_text(settings_text)
               print(f"Added JitPack to {settings}.")
+
           else:
               allprojects = re.search(r'\ballprojects\s*\{', root_text)
+
               if allprojects:
                   repos = re.search(r'\brepositories\s*\{', root_text[allprojects.end():])
               else:
@@ -151,15 +168,18 @@ jobs:
 
               if allprojects and repos:
                   insert_at = allprojects.end() + repos.end()
+
                   if root.suffix == ".kts":
                       repo_line = 'maven { url = uri("https://jitpack.io") }'
                   else:
                       repo_line = 'maven { url "https://jitpack.io" }'
+
                   root_text = (
                       root_text[:insert_at]
                       + "\n        " + repo_line
                       + root_text[insert_at:]
                   )
+
               else:
                   if root.suffix == ".kts":
                       root_text += (
@@ -187,6 +207,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           f=android/app/src/main/AndroidManifest.xml
           test -f "$f"
 
@@ -201,8 +222,10 @@ jobs:
 
           if [ -f android/app/build.gradle.kts ]; then
             sed -i 's|applicationId *=* *"[^"]*"|applicationId = "ir.railpeyma.app"|' android/app/build.gradle.kts
+
           elif [ -f android/app/build.gradle ]; then
             sed -i "s|applicationId[[:space:]]*['\"][^'\"]*['\"]|applicationId 'ir.railpeyma.app'|" android/app/build.gradle
+
           else
             echo "App Gradle file not found"
             exit 1
@@ -223,6 +246,7 @@ jobs:
 
           if kts.exists():
               p = kts
+
               block = '''
               signingConfigs {
                   create("bazaarRelease") {
@@ -233,6 +257,7 @@ jobs:
                   }
               }
           '''
+
               s = p.read_text()
 
               if 'create("bazaarRelease")' not in s:
@@ -242,6 +267,7 @@ jobs:
                       s,
                       count=1
                   )
+
                   if n != 1:
                       raise SystemExit("Cannot add signingConfigs to Kotlin Gradle file.")
 
@@ -258,6 +284,7 @@ jobs:
 
           elif groovy.exists():
               p = groovy
+
               block = '''
               signingConfigs {
                   bazaarRelease {
@@ -268,6 +295,7 @@ jobs:
                   }
               }
           '''
+
               s = p.read_text()
 
               if 'bazaarRelease' not in s:
@@ -277,6 +305,7 @@ jobs:
                       s,
                       count=1
                   )
+
                   if n != 1:
                       raise SystemExit("Cannot add signingConfigs to Groovy Gradle file.")
 
@@ -305,16 +334,19 @@ jobs:
           set -euo pipefail
 
           f=android/app/src/main/AndroidManifest.xml
+
           grep -q 'com.google.android.gms.ads.APPLICATION_ID' "$f" || \
             sed -i 's|</application>|    <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-3940256099942544~3347511713"/>\n    </application>|' "$f"
 
           MA=$(find android/app/src/main -name 'MainActivity.*' -print -quit)
+
           [ -n "$MA" ] || {
             echo "MainActivity not found"
             exit 1
           }
 
           PKG=$(grep -m1 '^package' "$MA" | sed -e 's/^package *//' -e 's/;.*$//' | tr -d '\r ')
+
           [ -n "$PKG" ] || {
             echo "Could not determine MainActivity package."
             exit 1
@@ -324,6 +356,7 @@ jobs:
 
           KDIR="android/app/src/main/kotlin/${PKG//./\/}"
           JDIR="android/app/src/main/java/${PKG//./\/}"
+
           mkdir -p "$KDIR" "$JDIR"
 
           test -f android_native/MainActivity.kt.tpl
@@ -345,6 +378,28 @@ jobs:
           set -euo pipefail
           flutter pub get
 
+      - name: Fix CafeBazaar Flutter Gradle
+        working-directory: ${{ steps.src.outputs.dir }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          FILE="$HOME/.pub-cache/hosted/pub.dev/cafebazaar_flutter-2.0.0/android/build.gradle"
+
+          if [ ! -f "$FILE" ]; then
+            echo "CafeBazaar Flutter Gradle file not found."
+            exit 1
+          fi
+
+          sed -i 's/jcenter()/mavenCentral()/g' "$FILE"
+
+          if grep -q 'jcenter()' "$FILE"; then
+            echo "ERROR: jcenter() was not removed."
+            exit 1
+          fi
+
+          echo "CafeBazaar Gradle repository fixed."
+
       - name: Build APK and AAB
         working-directory: ${{ steps.src.outputs.dir }}
         shell: bash
@@ -352,6 +407,7 @@ jobs:
           set -euo pipefail
 
           EXTRA=()
+
           if [ "$ADS" = "true" ]; then
             EXTRA+=(--no-shrink)
           fi
@@ -379,12 +435,14 @@ jobs:
             echo "Release APK not found: $APK"
             exit 1
           }
+
           test -s "$AAB" || {
             echo "Release AAB not found: $AAB"
             exit 1
           }
 
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+
           [ -n "$APKSIGNER" ] || {
             echo "apksigner not found in Android SDK build-tools."
             exit 1
@@ -410,12 +468,14 @@ jobs:
             --key-pass "env:KEY_PASS"
 
           BIN=$(find "$RUNNER_TEMP/bazaar-bin" -maxdepth 1 -type f -name '*.bin' -print -quit)
+
           [ -n "$BIN" ] && [ -s "$BIN" ] || {
             echo "BIN generation failed."
             exit 1
           }
 
           mkdir -p dist
+
           cp "$APK" dist/app-release.apk
           cp "$AAB" dist/app-release.aab
           cp "$BIN" dist/app-release.bin
