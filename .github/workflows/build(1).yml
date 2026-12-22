@@ -2,14 +2,22 @@
 name: Build Android APK + Bazaar AAB/BIN
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       ads:
         description: "ساخت با تبلیغ تپسل"
         type: boolean
         default: false
+      output:
+        description: "نوع خروجی موردنظر"
+        type: choice
+        required: true
+        default: apk
+        options:
+          - apk
+          - aab
+          - bin
+          - all
 
 permissions:
   contents: read
@@ -25,6 +33,7 @@ jobs:
       KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
       KEY_PASS: ${{ secrets.KEY_PASSWORD }}
       ADS: ${{ inputs.ads && 'true' || 'false' }}
+      OUTPUT: ${{ inputs.output || 'apk' }}
 
     steps:
       - name: Checkout source
@@ -379,98 +388,108 @@ jobs:
           set -euo pipefail
           flutter pub get
 
-      - name: Build APK and AAB
+      - name: Build selected output
         working-directory: ${{ steps.src.outputs.dir }}
         shell: bash
         run: |
           set -euo pipefail
 
           EXTRA=()
-
           if [ "$ADS" = "true" ]; then
             EXTRA+=(--no-shrink)
           fi
 
-          flutter build apk \
-            --release \
-            --dart-define=ADS="$ADS" \
-            "${EXTRA[@]}"
+          mkdir -p dist
 
-          flutter build appbundle \
-            --release \
-            --dart-define=ADS="$ADS" \
-            "${EXTRA[@]}"
+          if [ "$OUTPUT" = "apk" ] || [ "$OUTPUT" = "all" ]; then
+            flutter build apk \\
+              --release \\
+              --dart-define=ADS="$ADS" \\
+              "${EXTRA[@]}"
+            APK="build/app/outputs/flutter-apk/app-release.apk"
+            test -s "$APK"
+            cp "$APK" dist/app-release.apk
+          fi
 
-      - name: Verify signatures and generate Bazaar BIN
+          if [ "$OUTPUT" = "aab" ] || [ "$OUTPUT" = "bin" ] || [ "$OUTPUT" = "all" ]; then
+            flutter build appbundle \\
+              --release \\
+              --dart-define=ADS="$ADS" \\
+              "${EXTRA[@]}"
+            AAB="build/app/outputs/bundle/release/app-release.aab"
+            test -s "$AAB"
+            cp "$AAB" dist/app-release.aab
+          fi
+
+      - name: Verify selected outputs and generate Bazaar BIN
+        if: inputs.output == 'bin' || inputs.output == 'all'
         working-directory: ${{ steps.src.outputs.dir }}
         shell: bash
         run: |
           set -euo pipefail
 
-          APK="build/app/outputs/flutter-apk/app-release.apk"
           AAB="build/app/outputs/bundle/release/app-release.aab"
-
-          test -s "$APK" || {
-            echo "Release APK not found: $APK"
-            exit 1
-          }
-
           test -s "$AAB" || {
-            echo "Release AAB not found: $AAB"
+            echo "AAB is required to generate Bazaar BIN."
             exit 1
           }
 
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
-
-          [ -n "$APKSIGNER" ] || {
-            echo "apksigner not found in Android SDK build-tools."
-            exit 1
-          }
-
-          "$APKSIGNER" verify --print-certs "$APK" > "$RUNNER_TEMP/apk-cert.txt"
           jarsigner -verify "$AAB" >/dev/null
 
-          curl --fail --location --retry 3 \
-            "https://github.com/cafebazaar/bundle-signer/releases/download/v0.1.14/bundlesigner-0.1.14.jar" \
+          curl --fail --location --retry 3 \\
+            "https://github.com/cafebazaar/bundle-signer/releases/download/v0.1.14/bundlesigner-0.1.14.jar" \\
             -o "$RUNNER_TEMP/bundlesigner.jar"
 
           mkdir -p "$RUNNER_TEMP/bazaar-bin"
 
-          java -jar "$RUNNER_TEMP/bundlesigner.jar" genbin -v \
-            --bundle "$AAB" \
-            --bin "$RUNNER_TEMP/bazaar-bin" \
-            --v2-signing-enabled true \
-            --v3-signing-enabled false \
-            --ks "$RUNNER_TEMP/release.jks" \
-            --ks-key-alias "$KEY_ALIAS" \
-            --ks-pass "env:KS_PASS" \
+          java -jar "$RUNNER_TEMP/bundlesigner.jar" genbin -v \\
+            --bundle "$AAB" \\
+            --bin "$RUNNER_TEMP/bazaar-bin" \\
+            --v2-signing-enabled true \\
+            --v3-signing-enabled false \\
+            --ks "$RUNNER_TEMP/release.jks" \\
+            --ks-key-alias "$KEY_ALIAS" \\
+            --ks-pass "env:KS_PASS" \\
             --key-pass "env:KEY_PASS"
 
           BIN=$(find "$RUNNER_TEMP/bazaar-bin" -maxdepth 1 -type f -name '*.bin' -print -quit)
-
           [ -n "$BIN" ] && [ -s "$BIN" ] || {
             echo "BIN generation failed."
             exit 1
           }
 
-          mkdir -p dist
-
-          cp "$APK" dist/app-release.apk
-          cp "$AAB" dist/app-release.aab
           cp "$BIN" dist/app-release.bin
 
-          echo "Release artifacts:"
-          ls -lh dist/app-release.apk dist/app-release.aab dist/app-release.bin
+      - name: Verify AAB signature when AAB was selected
+        if: inputs.output == 'aab' || inputs.output == 'bin' || inputs.output == 'all'
+        working-directory: ${{ steps.src.outputs.dir }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          AAB="dist/app-release.aab"
+          test -s "$AAB"
+          jarsigner -verify "$AAB" >/dev/null
 
-          rm -f "$RUNNER_TEMP/release.jks" "$RUNNER_TEMP/bundlesigner.jar"
+      - name: Verify APK signature when APK was selected
+        if: inputs.output == 'apk' || inputs.output == 'all'
+        working-directory: ${{ steps.src.outputs.dir }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="dist/app-release.apk"
+          test -s "$APK"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          [ -n "$APKSIGNER" ] || {
+            echo "apksigner not found in Android SDK build-tools."
+            exit 1
+          }
+          "$APKSIGNER" verify --print-certs "$APK" > "$RUNNER_TEMP/apk-cert.txt"
 
-      - name: Upload APK, AAB and BIN
+      - name: Upload selected artifact
         uses: actions/upload-artifact@v4
         with:
-          name: train-app-bazaar-release
+          name: train-app-${{ env.OUTPUT }}-release
           path: |
-            ${{ steps.src.outputs.dir }}/dist/app-release.apk
-            ${{ steps.src.outputs.dir }}/dist/app-release.aab
-            ${{ steps.src.outputs.dir }}/dist/app-release.bin
+            ${{ steps.src.outputs.dir }}/dist/*
           if-no-files-found: error
           retention-days: 14
