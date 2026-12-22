@@ -402,9 +402,9 @@ jobs:
           mkdir -p dist
 
           if [ "$OUTPUT" = "apk" ] || [ "$OUTPUT" = "all" ]; then
-            flutter build apk \\
-              --release \\
-              --dart-define=ADS="$ADS" \\
+            flutter build apk \
+              --release \
+              --dart-define=ADS="$ADS" \
               "${EXTRA[@]}"
             APK="build/app/outputs/flutter-apk/app-release.apk"
             test -s "$APK"
@@ -412,9 +412,9 @@ jobs:
           fi
 
           if [ "$OUTPUT" = "aab" ] || [ "$OUTPUT" = "bin" ] || [ "$OUTPUT" = "all" ]; then
-            flutter build appbundle \\
-              --release \\
-              --dart-define=ADS="$ADS" \\
+            flutter build appbundle \
+              --release \
+              --dart-define=ADS="$ADS" \
               "${EXTRA[@]}"
             AAB="build/app/outputs/bundle/release/app-release.aab"
             test -s "$AAB"
@@ -436,20 +436,20 @@ jobs:
 
           jarsigner -verify "$AAB" >/dev/null
 
-          curl --fail --location --retry 3 \\
-            "https://github.com/cafebazaar/bundle-signer/releases/download/v0.1.14/bundlesigner-0.1.14.jar" \\
+          curl --fail --location --retry 3 \
+            "https://github.com/cafebazaar/bundle-signer/releases/download/v0.1.14/bundlesigner-0.1.14.jar" \
             -o "$RUNNER_TEMP/bundlesigner.jar"
 
           mkdir -p "$RUNNER_TEMP/bazaar-bin"
 
-          java -jar "$RUNNER_TEMP/bundlesigner.jar" genbin -v \\
-            --bundle "$AAB" \\
-            --bin "$RUNNER_TEMP/bazaar-bin" \\
-            --v2-signing-enabled true \\
-            --v3-signing-enabled false \\
-            --ks "$RUNNER_TEMP/release.jks" \\
-            --ks-key-alias "$KEY_ALIAS" \\
-            --ks-pass "env:KS_PASS" \\
+          java -jar "$RUNNER_TEMP/bundlesigner.jar" genbin -v \
+            --bundle "$AAB" \
+            --bin "$RUNNER_TEMP/bazaar-bin" \
+            --v2-signing-enabled true \
+            --v3-signing-enabled false \
+            --ks "$RUNNER_TEMP/release.jks" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass "env:KS_PASS" \
             --key-pass "env:KEY_PASS"
 
           BIN=$(find "$RUNNER_TEMP/bazaar-bin" -maxdepth 1 -type f -name '*.bin' -print -quit)
