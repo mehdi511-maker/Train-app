@@ -65,6 +65,35 @@ jobs:
             echo "ERROR: train_app.zip or root pubspec.yaml is missing."
             exit 1
           fi
+      - name: Fix foreground task repeat constructor
+        working-directory: ${{ steps.src.outputs.dir }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("lib/main.dart")
+          if not p.is_file():
+              raise SystemExit("lib/main.dart not found.")
+
+          s = p.read_text(encoding="utf-8")
+          old = "foregroundTaskOptions: const ForegroundTaskOptions("
+          new = "foregroundTaskOptions: ForegroundTaskOptions("
+
+          if old in s:
+              s = s.replace(old, new, 1)
+              p.write_text(s, encoding="utf-8")
+              print("Removed invalid const from ForegroundTaskOptions.")
+          elif new in s:
+              print("Fix already applied; no change needed.")
+          else:
+              raise SystemExit("Expected ForegroundTaskOptions declaration not found; source may have changed.")
+
+          if "eventAction: ForegroundTaskEventAction.repeat(60000)" not in s:
+              raise SystemExit("Expected repeat(60000) configuration not found after patch.")
+          PY
 
       - name: Set up Java
         uses: actions/setup-java@v5
