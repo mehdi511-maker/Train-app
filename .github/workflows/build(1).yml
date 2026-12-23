@@ -106,6 +106,36 @@ jobs:
         run: |
           set -euo pipefail
           flutter create --platforms=android --org ir.railpeyma --project-name train_app .
+                - name: Configure station alert foreground service
+        working-directory: ${{ steps.src.outputs.dir }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text(encoding="utf-8")
+          permissions = [
+              "android.permission.POST_NOTIFICATIONS",
+              "android.permission.FOREGROUND_SERVICE",
+              "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+              "android.permission.WAKE_LOCK",
+          ]
+          for permission in permissions:
+              tag = f'<uses-permission android:name="{permission}"/>'
+              if permission not in s:
+                  s = s.replace("<application", f"    {tag}\\n    <application", 1)
+          service = '''
+              <service
+                  android:name="com.pravera.flutter_foreground_task.service.ForegroundService"
+                  android:foregroundServiceType="dataSync"
+                  android:exported="false" />
+          '''
+          if "com.pravera.flutter_foreground_task.service.ForegroundService" not in s:
+              s = s.replace("</application>", service + "\\n</application>", 1)
+          p.write_text(s, encoding="utf-8")
+          print("Station alert foreground service configured.")
+          PY
+
 
       - name: Add JitPack for Bazaar billing
         working-directory: ${{ steps.src.outputs.dir }}
