@@ -106,7 +106,7 @@ jobs:
         run: |
           set -euo pipefail
           flutter create --platforms=android --org ir.railpeyma --project-name train_app .
-                - name: Configure station alert foreground service
+      - name: Configure station alert foreground service
         working-directory: ${{ steps.src.outputs.dir }}
         shell: bash
         run: |
