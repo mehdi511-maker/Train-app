@@ -106,6 +106,74 @@ jobs:
         run: |
           set -euo pipefail
           flutter create --platforms=android --org ir.railpeyma --project-name train_app .
+      - name: Enable core library desugaring
+        working-directory: ${{ steps.src.outputs.dir }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          kts = Path("android/app/build.gradle.kts")
+          groovy = Path("android/app/build.gradle")
+
+          if kts.exists():
+              p = kts
+              s = p.read_text(encoding="utf-8")
+
+              if "isCoreLibraryDesugaringEnabled" not in s:
+                  if re.search(r"compileOptions\s*\{", s):
+                      s = re.sub(
+                          r"(compileOptions\s*\{)",
+                          r"\1\n        isCoreLibraryDesugaringEnabled = true",
+                          s, count=1
+                      )
+                  else:
+                      s = re.sub(
+                          r"(android\s*\{)",
+                          r"\1\n    compileOptions {\n        sourceCompatibility = JavaVersion.VERSION_1_8\n        targetCompatibility = JavaVersion.VERSION_1_8\n        isCoreLibraryDesugaringEnabled = true\n    }",
+                          s, count=1
+                      )
+
+              dep = 'coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")'
+              if dep not in s:
+                  if re.search(r"dependencies\s*\{", s):
+                      s = re.sub(r"(dependencies\s*\{)", r"\1\n    " + dep, s, count=1)
+                  else:
+                      s += "\n\ndependencies {\n    " + dep + "\n}\n"
+
+          elif groovy.exists():
+              p = groovy
+              s = p.read_text(encoding="utf-8")
+
+              if "coreLibraryDesugaringEnabled" not in s:
+                  if re.search(r"compileOptions\s*\{", s):
+                      s = re.sub(
+                          r"(compileOptions\s*\{)",
+                          r"\1\n        coreLibraryDesugaringEnabled true",
+                          s, count=1
+                      )
+                  else:
+                      s = re.sub(
+                          r"(android\s*\{)",
+                          r"\1\n    compileOptions {\n        sourceCompatibility JavaVersion.VERSION_1_8\n        targetCompatibility JavaVersion.VERSION_1_8\n        coreLibraryDesugaringEnabled true\n    }",
+                          s, count=1
+                      )
+
+              dep = "coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'"
+              if dep not in s:
+                  if re.search(r"dependencies\s*\{", s):
+                      s = re.sub(r"(dependencies\s*\{)", r"\1\n    " + dep, s, count=1)
+                  else:
+                      s += "\n\ndependencies {\n    " + dep + "\n}\n"
+          else:
+              raise SystemExit("Android app Gradle file not found.")
+
+          p.write_text(s, encoding="utf-8")
+          print(f"Core library desugaring enabled in {p}.")
+          PY
       - name: Configure station alert foreground service
         working-directory: ${{ steps.src.outputs.dir }}
         shell: bash
