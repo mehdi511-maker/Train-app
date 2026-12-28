@@ -1,3 +1,4 @@
+
 name: Inspect Railpeyma WebView Source
 
 on:
@@ -12,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Inspect source
+      - name: Print source files
         shell: bash
         run: |
           set -euo pipefail
@@ -21,14 +22,12 @@ jobs:
           ROOT=$(find _inspect -name pubspec.yaml -not -path '*/.*' -print -quit | xargs -r dirname)
           test -n "$ROOT"
 
-          echo "===== DEPENDENCIES ====="
-          grep -nEi 'webview|http:|dio:|html:|js:' "$ROOT/pubspec.yaml" || true
-
-          echo "===== DART FILES ====="
-          find "$ROOT/lib" -type f -name '*.dart' | sort
-
-          echo "===== WEBVIEW AND RAILWAY CODE ====="
-          grep -RniE 'WebView|webview|JavascriptChannel|runJavaScript|addJavaScriptChannel|mytrain|trainNumber' "$ROOT/lib" --include='*.dart' || true
-
-          echo "===== NETWORK CODE ====="
-          grep -RniE 'http\.(get|post)|Dio\(|Uri\.parse|HttpClient|fetch\(' "$ROOT/lib" --include='*.dart' || true
+          for file in railway_website_test_page.dart repository.dart models.dart station_alert_background.dart; do
+            echo
+            echo "========== lib/$file =========="
+            if [ -f "$ROOT/lib/$file" ]; then
+              nl -ba "$ROOT/lib/$file"
+            else
+              echo "FILE NOT FOUND"
+            fi
+          done
