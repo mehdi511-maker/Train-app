@@ -1,0 +1,34 @@
+name: Inspect Railpeyma WebView Source
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Inspect source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p _inspect
+          unzip -q -o train_app.zip -d _inspect
+          ROOT=$(find _inspect -name pubspec.yaml -not -path '*/.*' -print -quit | xargs -r dirname)
+          test -n "$ROOT"
+
+          echo "===== DEPENDENCIES ====="
+          grep -nEi 'webview|http:|dio:|html:|js:' "$ROOT/pubspec.yaml" || true
+
+          echo "===== DART FILES ====="
+          find "$ROOT/lib" -type f -name '*.dart' | sort
+
+          echo "===== WEBVIEW AND RAILWAY CODE ====="
+          grep -RniE 'WebView|webview|JavascriptChannel|runJavaScript|addJavaScriptChannel|mytrain|trainNumber' "$ROOT/lib" --include='*.dart' || true
+
+          echo "===== NETWORK CODE ====="
+          grep -RniE 'http\.(get|post)|Dio\(|Uri\.parse|HttpClient|fetch\(' "$ROOT/lib" --include='*.dart' || true
